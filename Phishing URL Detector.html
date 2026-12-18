@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phishing URL Detector</title>
+<meta name="claude:search" content="A phishing URL detector where you paste a link and see its real domain, a risk score and the reasons behind it. Rule-based link checker that runs in the browser.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef3f4;--card:#fff;--ink:#12303a;--mute:#53707a;--line:#c5d6da;--accent:#0b6e8a;--ok:#1c7c4a;--warn:#946200;--bad:#b3261e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1d22;--card:#172a31;--ink:#e4f0f2;--mute:#9bb6be;--line:#2e4a54;--accent:#5cc3dd;--ok:#63cf95;--warn:#e8b64a;--bad:#ff8a80}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1d22;--card:#172a31;--ink:#e4f0f2;--mute:#9bb6be;--line:#2e4a54;--accent:#5cc3dd;--ok:#63cf95;--warn:#e8b64a;--bad:#ff8a80}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:32px 18px}
+h1{margin:0 0 4px;font-size:2rem;line-height:1.2}
+p{margin:0 0 16px;color:var(--mute)}
+form{display:flex;gap:8px;flex-wrap:wrap}
+input{flex:1 1 260px;padding:12px;font:15px ui-monospace,monospace;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:8px}
+button{padding:12px 20px;font:600 15px system-ui,sans-serif;background:var(--accent);color:var(--bg);border:0;border-radius:8px;cursor:pointer}
+#out{margin-top:24px;background:var(--card);border-radius:12px;padding:20px}
+#verdict{font-size:1.4rem;font-weight:700}
+meter{width:100%;height:14px}
+#dom{font:700 1.15rem ui-monospace,monospace;overflow-wrap:anywhere}
+li{margin-bottom:6px}
+footer{display:flex;align-items:center;gap:12px;margin-top:40px;border-top:1px solid var(--line);padding-top:18px}
+.av{width:52px;height:52px;border-radius:50%;background:var(--accent);color:var(--bg);display:grid;place-items:center;font-weight:700;font-size:1.3rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Phishing URL Detector</h1>
+<p>Paste a link to check it for common phishing signs. The link is never opened or sent anywhere.</p>
+<form id="f">
+<input id="u" aria-label="URL to check" placeholder="http://sbi-kyc-update.example.xyz/login" autocomplete="off" spellcheck="false">
+<button>Check link</button>
+</form>
+<section id="out" hidden aria-live="polite">
+<div id="verdict"></div>
+<meter id="m" min="0" max="100" low="25" high="55" optimum="0"></meter>
+<p>This link really goes to:</p>
+<div id="dom"></div>
+<ul id="why"></ul>
+<p>This is a rule-based check. A low score does not prove a link is safe.</p>
+</section>
+<footer><div class="av" aria-hidden="true">S</div><div>Created by Saravana</div></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const brands={google:['google.com','google.co.in'],amazon:['amazon.com','amazon.in'],paypal:['paypal.com'],facebook:['facebook.com'],instagram:['instagram.com'],whatsapp:['whatsapp.com'],microsoft:['microsoft.com'],apple:['apple.com'],netflix:['netflix.com'],flipkart:['flipkart.com'],paytm:['paytm.com'],sbi:['sbi.co.in','onlinesbi.sbi','sbi.bank.in'],hdfc:['hdfcbank.com','hdfc.bank.in'],icici:['icicibank.com','icici.bank.in']};
+const two=['co.in','ac.in','gov.in','org.in','net.in','bank.in','co.uk','com.au','github.io','web.app','vercel.app','netlify.app','pages.dev','blogspot.com'];
+function check(raw){
+  if(/\s/.test(raw))return null;
+  const typed=/^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
+  let url;
+  try{url=new URL(typed?raw:'https://'+raw)}catch(e){return null}
+  if(!/^https?:$/.test(url.protocol))return null;
+  const host=url.hostname.replace(/\.$/,''),parts=host.split('.');
+  const ip=/^\d+(\.\d+){3}$/.test(host)||host.startsWith('[');
+  if(!ip&&parts.length<2)return null;
+  const n=two.includes(parts.slice(-2).join('.'))?3:2;
+  const domain=ip?host:parts.slice(-n).join('.');
+  let score=0;const why=[];
+  const hit=(c,p,t)=>{if(c){score+=p;why.push(t)}};
+  hit(ip,40,'Uses a raw IP address instead of a domain name.');
+  hit(url.username||url.password,40,'Has an “@” trick: the text before @ is not the website.');
+  hit(host.includes('xn--'),35,'Uses look-alike international characters (punycode).');
+  hit(url.protocol==='http:',20,'Uses HTTP, so the connection is not encrypted.');
+  hit(!ip&&parts.length-n>=3,20,'Has many subdomains, which can hide the real domain.');
+  hit((domain.match(/-/g)||[]).length>=2,15,'The domain name has several hyphens.');
+  hit(/\.(xyz|top|tk|ml|ga|cf|gq|click|zip|mov|rest|cam)$/.test(host),25,'Ends in a domain extension often abused by scammers.');
+  hit(['bit.ly','tinyurl.com','t.co','is.gd','cutt.ly','rb.gy'].includes(domain),30,'Shortened link: the destination is hidden.');
+  const words=(host+url.pathname).toLowerCase().split(/[^a-z0-9]+/);
+  const official=Object.values(brands).flat().includes(domain);
+  for(const b in brands){
+    if(!official&&words.some(w=>b.length<5?w===b:w.includes(b))){hit(true,35,'Mentions “'+b+'” but is not on a known '+b+' domain.');break}
+  }
+  hit(!official&&/(login|verify|secure|update|kyc|account|reward|free|otp)/i.test(host+url.pathname),15,'Contains words used to rush or trick people (login, verify, KYC…).');
+  hit(raw.length>90,10,'The link is unusually long.');
+  hit(url.port,15,'Uses an unusual port number.');
+  return{score:Math.min(score,100),why,domain};
+}
+$('f').addEventListener('submit',e=>{
+  e.preventDefault();
+  const r=check($('u').value.trim());
+  $('out').hidden=false;
+  const v=$('verdict');
+  $('why').textContent='';
+  if(!r){v.textContent='Enter a full web address, such as example.com';v.style.color='var(--warn)';$('dom').textContent='—';$('m').value=0;return}
+  const [t,c]=r.score>=55?['High risk: do not open it','bad']:r.score>=25?['Suspicious: verify before opening','warn']:['No major warning signs','ok'];
+  v.textContent=t+' ('+r.score+'/100)';v.style.color='var(--'+c+')';
+  $('m').value=r.score;$('dom').textContent=r.domain;
+  for(const w of r.why.length?r.why:['None of the checks matched.']){const li=document.createElement('li');li.textContent=w;$('why').append(li)}
+});
+</script>
+</body>
+</html>
